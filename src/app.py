@@ -63,16 +63,24 @@ class ListNetworksSummary(ActionOutput):
     action_type="investigate",
     read_only=True,
     render_as="table",
+    output_class=ListNetworksOutput,
     summary_type=ListNetworksSummary,
 )
-def list_networks(
-    params: Params, soar: SOARClient[ListNetworksSummary], asset: Asset
-) -> list[ListNetworksOutput]:
+def list_networks(params: Params, soar: SOARClient[ListNetworksSummary], asset: Asset):
+    outputs = []
     with connect(asset) as client:
-        outputs = [
-            ListNetworksOutput(network=literal["value"])
-            for literal in client.group_literals(client.find_group())
-        ]
+        for literal in client.group_literals(client.find_group()):
+            network = literal.get("value") if isinstance(literal, dict) else None
+            if not isinstance(network, str):
+                failure = ActionResult(
+                    status=False,
+                    message="An error occurred while processing the networks",
+                    param=params.model_dump(),
+                )
+                for output in outputs:
+                    failure.add_data(output.model_dump())
+                return failure
+            outputs.append(ListNetworksOutput(network=network))
     soar.set_summary(ListNetworksSummary(total_routes=len(outputs)))
     soar.set_message(f"Total routes: {len(outputs)}")
     return outputs
@@ -102,25 +110,46 @@ def change_block(ip: str, asset: Asset, *, add: bool) -> ActionResult:
         value = literal["value"]
         with connect(asset) as client:
             group_id = client.find_group()
-            installation_id, owned = read_ownership(asset)
+            installation_id, owned, pending_unblocks = read_ownership(asset)
+            ownership = {
+                "installation_id": installation_id,
+                "values": owned,
+                "pending_unblocks": pending_unblocks,
+            }
+            target = [
+                asset.firepower_host.casefold(),
+                asset.domain_name.casefold(),
+                group_id,
+            ]
+            changed = False
             if not add and value not in owned:
-                raise ActionFailure(
-                    f"Refusing to unblock {value}: the entry was not created by this asset on this SOAR installation"
-                )
-            changed = client.update_literal(group_id, literal, add=add)
-            if add and changed and value not in owned:
-                owned.append(value)
-                asset.cache_state[OWNED_BLOCKS_KEY] = {
-                    "installation_id": installation_id,
-                    "values": owned,
-                }
+                if pending_unblocks.get(value) != target:
+                    raise ActionFailure(
+                        f"Refusing to unblock {value}: the entry was not created by this asset on this SOAR installation"
+                    )
+                # A retry may finish deployment of a removed literal. A new
+                # literal with the same value could belong to someone else.
+                if literal in client.group_literals(group_id):
+                    del pending_unblocks[value]
+                    asset.cache_state[OWNED_BLOCKS_KEY] = ownership
+                    raise ActionFailure(
+                        f"Refusing to unblock {value}: the entry was recreated after removal"
+                    )
+            else:
+                changed = client.update_literal(group_id, literal, add=add)
+                if not add:
+                    owned.remove(value)
+                    pending_unblocks[value] = target
+                    asset.cache_state[OWNED_BLOCKS_KEY] = ownership
+                elif changed:
+                    if value not in owned:
+                        owned.append(value)
+                    pending_unblocks.pop(value, None)
+                    asset.cache_state[OWNED_BLOCKS_KEY] = ownership
             client.deploy(group_id)
             if not add:
-                owned.remove(value)
-                asset.cache_state[OWNED_BLOCKS_KEY] = {
-                    "installation_id": installation_id,
-                    "values": owned,
-                }
+                del pending_unblocks[value]
+                asset.cache_state[OWNED_BLOCKS_KEY] = ownership
     except ActionFailure as exc:
         return ActionResult(status=False, message=str(exc), param={"ip": ip})
 

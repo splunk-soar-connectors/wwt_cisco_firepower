@@ -65,6 +65,7 @@ def asset():
     [
         ("192.000.002.042", "Host", IP),
         ("192.0.2.42/24", "Network", "192.0.2.0/24"),
+        ("192.0.2.42/255.255.255.0", "Network", "192.0.2.0/24"),
         ("2001:0DB8:0000::1", "Host", "2001:db8::1"),
         ("2001:db8::1/128", "Host", "2001:db8::1/128"),
     ],
@@ -154,7 +155,8 @@ def test_existing_owned_block_survives_upgrade_and_failed_deployment(
     }
     client = Mock(spec=FirepowerClient)
     client.find_group.return_value = GROUP
-    client.update_literal.side_effect = [True, False]
+    client.update_literal.return_value = True
+    client.group_literals.return_value = []
     client.deploy.side_effect = [ActionFailure("Deployment failed"), None]
 
     @contextmanager
@@ -167,13 +169,16 @@ def test_existing_owned_block_survives_upgrade_and_failed_deployment(
     assert not failure.get_status()
     assert "Deployment failed" in failure.get_message()
     assert failure.get_param() == {"ip": IP}
-    assert asset.cache_state[OWNED_BLOCKS_KEY]["values"] == [IP]
+    assert asset.cache_state[OWNED_BLOCKS_KEY]["values"] == []
+    assert IP in asset.cache_state[OWNED_BLOCKS_KEY]["pending_unblocks"]
 
     success = actions.unblock_ip.__wrapped__(params, asset)
     assert success.get_status()
     assert success.get_param() == {"ip": IP}
     assert success.get_data() == []
     assert asset.cache_state[OWNED_BLOCKS_KEY]["values"] == []
+    assert asset.cache_state[OWNED_BLOCKS_KEY]["pending_unblocks"] == {}
+    client.update_literal.assert_called_once()
     assert client.deploy.call_count == 2
 
 
@@ -195,6 +200,76 @@ def test_unblock_rejects_ownership_copied_from_another_installation(asset, monke
         in failure.get_message()
     )
     client.update_literal.assert_not_called()
+
+
+def test_unblock_retry_preserves_literal_recreated_by_another_operator(
+    asset, monkeypatch
+):
+    asset.cache_state[OWNED_BLOCKS_KEY] = {
+        "installation_id": "current-install",
+        "values": [IP],
+    }
+    client = Mock(spec=FirepowerClient)
+    client.find_group.return_value = GROUP
+    client.update_literal.return_value = True
+    client.deploy.side_effect = ActionFailure("Deployment failed")
+
+    @contextmanager
+    def mock_connect(asset):
+        yield client
+
+    results = []
+    monkeypatch.setattr(actions, "connect", mock_connect)
+    monkeypatch.setattr(actions.app.actions_manager, "add_result", results.append)
+    params = actions.UnblockIpParams(ip=IP)
+    assert not actions.unblock_ip(params, asset=asset)
+    assert "Deployment failed" in results[-1].get_message()
+
+    client.group_literals.return_value = [{"type": "Host", "value": IP}]
+    assert not actions.unblock_ip(params, asset=asset)
+    assert "entry was recreated" in results[-1].get_message()
+    assert results[-1].get_param() == {"ip": IP}
+    assert asset.cache_state[OWNED_BLOCKS_KEY]["pending_unblocks"] == {}
+    client.update_literal.assert_called_once()
+    client.deploy.assert_called_once_with(GROUP)
+
+
+@pytest.mark.parametrize(
+    ("literals", "succeeded", "data", "summary"),
+    [
+        ([], True, [], {"total_routes": 0}),
+        ([{"value": IP}], True, [{"network": IP}], {"total_routes": 1}),
+        ([{"value": IP}, {}], False, [{"network": IP}], {}),
+    ],
+)
+def test_list_networks_serializes_valid_rows(
+    asset, monkeypatch, literals, succeeded, data, summary
+):
+    client = Mock(spec=FirepowerClient)
+    client.find_group.return_value = GROUP
+    client.group_literals.return_value = literals
+
+    @contextmanager
+    def mock_connect(asset):
+        yield client
+
+    results = []
+    soar = Mock()
+    soar.get_message.return_value = ""
+    soar.get_summary.side_effect = lambda: (
+        soar.set_summary.call_args.args[0] if soar.set_summary.called else None
+    )
+    monkeypatch.setattr(actions, "connect", mock_connect)
+    monkeypatch.setattr(actions.app.actions_manager, "add_result", results.append)
+
+    assert actions.list_networks(actions.Params(), soar=soar, asset=asset) == succeeded
+    assert results[0].get_data() == data
+    assert results[0].get_summary() == summary
+    if not succeeded:
+        assert (
+            results[0].get_message()
+            == "An error occurred while processing the networks"
+        )
 
 
 def test_deploy_skips_devices_with_empty_filtered_changes(asset):

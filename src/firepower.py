@@ -48,9 +48,9 @@ def network_literal(value: str) -> dict[str, str]:
         ip = IPAddress(address, flags=ZEROFILL)
         normalized = f"{ip}{separator}{mask}"
         network = IPNetwork(normalized)
-        if network.network != network.ip:
+        if network.network != network.ip or "." in mask:
             normalized = str(network.cidr)
-        is_host = not separator or int(mask) == (32 if ip.version == 4 else 128)
+        is_host = not separator or network.prefixlen == (32 if ip.version == 4 else 128)
     except (AddrFormatError, ValueError, TypeError) as exc:
         raise ActionFailure(f"Invalid IP: {value}") from exc
     return {"type": "Host" if is_host else "Network", "value": normalized}
@@ -318,7 +318,7 @@ class FirepowerClient:
         return self.request("GET", endpoint)
 
 
-def read_ownership(asset: Asset) -> tuple[str, list[str]]:
+def read_ownership(asset: Asset) -> tuple[str, list[str], dict[str, list[str]]]:
     state = asset.cache_state
     # The SDK partitions new state. Ownership from v4.0 lives in the same
     # backing store at the top level and must survive an in-place upgrade.
@@ -348,6 +348,11 @@ def read_ownership(asset: Asset) -> tuple[str, list[str]]:
         not isinstance(ownership, dict)
         or ownership.get("installation_id") != installation_id
     ):
-        return installation_id, []
+        return installation_id, [], {}
     values = ownership.get("values")
-    return installation_id, values.copy() if isinstance(values, list) else []
+    pending_unblocks = ownership.get("pending_unblocks")
+    return (
+        installation_id,
+        values.copy() if isinstance(values, list) else [],
+        pending_unblocks.copy() if isinstance(pending_unblocks, dict) else {},
+    )
