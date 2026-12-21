@@ -195,3 +195,42 @@ def test_unblock_rejects_ownership_copied_from_another_installation(asset, monke
         in failure.get_message()
     )
     client.update_literal.assert_not_called()
+
+
+def test_deploy_skips_devices_with_empty_filtered_changes(asset):
+    def handle(request):
+        match request.method, request.url.path.split("/")[-1]:
+            case "GET", "deployabledevices":
+                return httpx2.Response(
+                    200,
+                    json={
+                        "items": [
+                            {"device": {"id": "unrelated"}},
+                            {"device": {"id": "matching"}},
+                        ]
+                    },
+                )
+            case "GET", "pendingchanges":
+                assert request.url.params["filter"] == f"EntityUUID:{GROUP}"
+                if "/unrelated/" in request.url.path:
+                    return httpx2.Response(
+                        200, json={"links": {}, "paging": {"count": 0}}
+                    )
+                return httpx2.Response(200, json={"items": [{"entityUUID": GROUP}]})
+            case "POST", "deploymentrequests":
+                assert json.loads(request.content)["deviceList"] == ["matching"]
+                return httpx2.Response(
+                    202, json={"metadata": {"task": {"id": "deployment-id"}}}
+                )
+            case "GET", "deployment-id":
+                return httpx2.Response(200, json={"status": "DEPLOYED"})
+            case _:
+                pytest.fail(f"Unexpected request to {request.url}")
+
+    with httpx2.Client(
+        base_url=f"https://{asset.firepower_host}",
+        transport=httpx2.MockTransport(handle),
+    ) as session:
+        client = FirepowerClient(asset, session)
+        client.domain_uuid = DOMAIN
+        client.deploy(GROUP)

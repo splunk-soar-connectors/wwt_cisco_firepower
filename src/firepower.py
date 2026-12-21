@@ -252,6 +252,14 @@ class FirepowerClient:
                 f"Unable to verify pending changes for device {device_id}: {exc}"
             ) from exc
         items = response.get("items")
+        paging = response.get("paging")
+        if (
+            "items" not in response
+            and isinstance(paging, dict)
+            and type(paging.get("count")) is int
+            and paging["count"] == 0
+        ):
+            return False
         if not isinstance(items, list):
             raise ActionFailure(
                 f"Received invalid pending changes for device {device_id}"
