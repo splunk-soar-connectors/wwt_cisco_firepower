@@ -4,38 +4,41 @@ Publisher: Splunk <br>
 Connector Version: 4.0.0 <br>
 Product Vendor: Cisco Systems <br>
 Product Name: Cisco Firepower <br>
-Minimum Product Version: 6.2.2
+Minimum Product Version: 7.0.0
 
 This app interfaces with Cisco Firepower devices to add or remove IPs or networks to a Firepower Network Group Object, which is configured with an ACL
 
 ## Explanation of the Asset Configuration Parameters
 
-Following is the explanation of asset configuration parameters.
-
-- **Device IP/Hostname:** The IP/Hostname of the Firepower Management Center instance.
-- **Verify server certificate:** Validate server certificate.
-- **User with access to the Firepower node:** Username of the user with access to the Firepower
-  node.
-- **Password:** Password for the above mentioned username.
-- **Firepower Domain:** The Firepower domain you want to run the actions on.
-- **Network Group Object:** The network group object you want to run the actions on.
+- **Device IP/Hostname:** The IP address or hostname of the Firepower Management Center instance.
+- **Verify server certificate:** Verify the FMC HTTPS certificate.
+- **User with access to the Firepower node:** FMC username.
+- **Password:** FMC password.
+- **Firepower Domain:** The FMC domain the actions use.
+- **Network Group Object:** The FMC network group used by the block, unblock, and list actions.
 
 ## Authentication
 
-The app uses token-based authentication. The 'test connectivity' action fetches a new token in
-exchange for the provided username and password. The app uses this token for authentication. The
-newly fetched token is encrypted and stored in the state file for future use. If the stored token
-expires or gets corrupted, the app automatically generates a new one.
+Test connectivity fetches a fresh access token and verifies the configured domain and network
+group. The app stores access tokens in the SDK's encrypted asset authentication state and
+refreshes the token when FMC returns HTTP 401.
+
+## Make request
+
+The `make request` action sends an authenticated GET to the configured FMC host. Supply a
+relative API path, including any query string. You can use `{domainUUID}` for the asset's
+configured domain. For example:
+
+```text
+/api/fmc_config/v1/domain/{domainUUID}/devices/devicerecords?limit=25
+```
+
+The action returns the numeric HTTP status code and response body as text. Follow the
+vendor's pagination scheme to retrieve additional pages.
 
 ## Port Information
 
-The app uses HTTP/HTTPS protocol for communicating with the Cisco Firepower Server. Below are the
-default ports used by Splunk SOAR.
-
-| Service Name | Transport Protocol | Port |
-|--------------|--------------------|------|
-| http | tcp | 80 |
-| https | tcp | 443 |
+The app uses HTTPS on port 443 by default.
 
 ### Configuration variables
 
@@ -55,7 +58,8 @@ VARIABLE | REQUIRED | TYPE | DESCRIPTION
 [test connectivity](#action-test-connectivity) - Validate the asset configuration for connectivity <br>
 [list networks](#action-list-networks) - Lists currently blocked networks <br>
 [block ip](#action-block-ip) - Blocks an IP network <br>
-[unblock ip](#action-unblock-ip) - Unblocks an IP network
+[unblock ip](#action-unblock-ip) - Unblocks an IP network <br>
+[make request](#action-make-request) - Send a GET request to the configured FMC API
 
 ## action: 'test connectivity'
 
@@ -64,13 +68,20 @@ Validate the asset configuration for connectivity
 Type: **test** <br>
 Read only: **True**
 
+Basic test for app.
+
 #### Action Parameters
 
 No parameters are required for this action
 
 #### Action Output
 
-No Output
+DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
+--------- | ---- | -------- | --------------
+action_result.status | string | | success failure |
+action_result.message | string | | |
+summary.total_objects | numeric | | 1 |
+summary.total_objects_successful | numeric | | 1 |
 
 ## action: 'list networks'
 
@@ -87,10 +98,10 @@ No parameters are required for this action
 
 DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 --------- | ---- | -------- | --------------
-action_result.status | string | | success failed |
+action_result.status | string | | success failure |
+action_result.message | string | | |
 action_result.data.\*.network | string | `ip` `ip network` | 10.10.10.10 10.10.0.0/16 |
 action_result.summary.total_routes | numeric | | 2 |
-action_result.message | string | | Total routes: 2 |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
 
@@ -111,11 +122,9 @@ PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 
 DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 --------- | ---- | -------- | --------------
-action_result.status | string | | success failed |
-action_result.parameter.ip | string | `ip` `ip network` | 10.10.10.10 10.10.0.0/16 |
-action_result.data | string | | |
-action_result.summary | string | | |
-action_result.message | string | | Successfully added 10.10.10.10 |
+action_result.status | string | | success failure |
+action_result.message | string | | |
+action_result.parameter.ip | string | `ip` `ip network` | |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
 
@@ -136,11 +145,34 @@ PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 
 DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
 --------- | ---- | -------- | --------------
-action_result.status | string | | success failed |
-action_result.parameter.ip | string | `ip` `ip network` | 10.10.10.10 10.10.0.0/16 |
-action_result.data | string | | |
-action_result.summary | string | | |
-action_result.message | string | | Successfully deleted 10.10.10.10 |
+action_result.status | string | | success failure |
+action_result.message | string | | |
+action_result.parameter.ip | string | `ip` `ip network` | |
+summary.total_objects | numeric | | 1 |
+summary.total_objects_successful | numeric | | 1 |
+
+## action: 'make request'
+
+Send a GET request to the configured FMC API
+
+Type: **generic** <br>
+Read only: **True**
+
+#### Action Parameters
+
+PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
+--------- | -------- | ----------- | ---- | --------
+**endpoint** | required | Relative FMC API path with optional query string. Use {domainUUID} for the configured domain. | string | |
+
+#### Action Output
+
+DATA PATH | TYPE | CONTAINS | EXAMPLE VALUES
+--------- | ---- | -------- | --------------
+action_result.status | string | | success failure |
+action_result.message | string | | |
+action_result.parameter.endpoint | string | | |
+action_result.data.\*.status_code | numeric | | 200 |
+action_result.data.\*.body | string | | |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
 
