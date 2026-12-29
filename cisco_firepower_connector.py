@@ -86,7 +86,9 @@ class FP_Connector(BaseConnector):
         try:
             if TOKEN_KEY in self._state:
                 self.debug_print("Decrypting the token")
-                self._state[TOKEN_KEY] = encryption_helper.decrypt(self._state[TOKEN_KEY], self.asset_id)
+                self._state[TOKEN_KEY] = encryption_helper.decrypt(
+                    self._state[TOKEN_KEY], self.asset_id
+                )
         except Exception as e:
             self.debug_print(f"Error occurred while decrypting the token: {e!s}")
             self._reset_state_file()
@@ -124,7 +126,9 @@ class FP_Connector(BaseConnector):
         try:
             if TOKEN_KEY in self._state:
                 self.debug_print("Encrypting the token")
-                self._state[TOKEN_KEY] = encryption_helper.encrypt(self._state[TOKEN_KEY], self.asset_id)
+                self._state[TOKEN_KEY] = encryption_helper.encrypt(
+                    self._state[TOKEN_KEY], self.asset_id
+                )
         except Exception as e:
             self.debug_print(f"{ENCRYPTION_ERR}: {e!s}")
             self._reset_state_file()
@@ -167,7 +171,10 @@ class FP_Connector(BaseConnector):
             if "paging" in response and "next" in response["paging"]:
                 offset += limit
             else:
-                return self.set_status(phantom.APP_ERROR, "Please provide a valid value in the 'Network Group Object' parameter")
+                return self.set_status(
+                    phantom.APP_ERROR,
+                    "Please provide a valid value in the 'Network Group Object' parameter",
+                )
 
         return self.set_status(
             phantom.APP_ERROR,
@@ -213,7 +220,9 @@ class FP_Connector(BaseConnector):
                 self.nothing_to_deploy = True
                 return phantom.APP_SUCCESS
             for item in items:
-                self.firepower_deployable_devices.append({"name": item["device"]["name"], "id": item["device"]["id"]})
+                self.firepower_deployable_devices.append(
+                    {"name": item["device"]["name"], "id": item["device"]["id"]}
+                )
         except Exception as e:
             message = "An error occurred while processing deployable devices"
             self.debug_print(f"{message}. {e!s}")
@@ -237,10 +246,14 @@ class FP_Connector(BaseConnector):
 
         items = response.get("items")
         if not isinstance(items, list):
-            return action_result.set_status(phantom.APP_ERROR, f"Received invalid pending changes for device {device_id}"), False
+            return action_result.set_status(
+                phantom.APP_ERROR, f"Received invalid pending changes for device {device_id}"
+            ), False
 
         network_group_id = self.netgroup_uuid.casefold()
-        return phantom.APP_SUCCESS, any(str(item.get("entityUUID", "")).casefold() == network_group_id for item in items)
+        return phantom.APP_SUCCESS, any(
+            str(item.get("entityUUID", "")).casefold() == network_group_id for item in items
+        )
 
     def _update_state(self):
         """
@@ -259,14 +272,21 @@ class FP_Connector(BaseConnector):
         self.domain_uuid = self._state.get(DOMAIN_UUID_KEY)
         self.domain = self._state.get(DOMAIN_NAME_KEY)
 
-        if not force and self.token and self.domain_uuid and self.domain_name == self.domain.lower():
+        if (
+            not force
+            and self.token
+            and self.domain_uuid
+            and self.domain_name == self.domain.lower()
+        ):
             self.headers.update({"X-auth-access-token": self.token})
             return phantom.APP_SUCCESS
 
         # Generate a new token
         self.generate_new_token = True
         self.debug_print("Fetching a new token")
-        ret_val, headers = self._api_run("post", TOKEN_ENDPOINT, action_result, headers_only=True, first_try=False)
+        ret_val, headers = self._api_run(
+            "post", TOKEN_ENDPOINT, action_result, headers_only=True, first_try=False
+        )
         if phantom.is_fail(ret_val):
             self._reset_state_file()
             return action_result.get_status()
@@ -276,21 +296,37 @@ class FP_Connector(BaseConnector):
         try:
             domains = json.loads(headers.get("DOMAINS"))
         except Exception:
-            return action_result.set_status(phantom.APP_ERROR, "Received unexpected response from the server")
+            return action_result.set_status(
+                phantom.APP_ERROR, "Received unexpected response from the server"
+            )
 
-        matching_domains = [domain for domain in domains if self.domain_name == str(domain.get("name", "")).lower()]
+        matching_domains = [
+            domain for domain in domains if self.domain_name == str(domain.get("name", "")).lower()
+        ]
         if len(matching_domains) == 1:
             self.domain_uuid = matching_domains[0].get("uuid")
 
         if not self.domain_uuid:
-            return action_result.set_status(phantom.APP_ERROR, "Please provide a valid value in the 'Firepower Domain' parameter")
+            return action_result.set_status(
+                phantom.APP_ERROR,
+                "Please provide a valid value in the 'Firepower Domain' parameter",
+            )
 
         self.headers.update({"X-auth-access-token": self.token})
         self._update_state()
 
         return phantom.APP_SUCCESS
 
-    def _api_run(self, method, resource, action_result, json_body=None, headers_only=False, first_try=True, params=None):
+    def _api_run(
+        self,
+        method,
+        resource,
+        action_result,
+        json_body=None,
+        headers_only=False,
+        first_try=True,
+        params=None,
+    ):
         """
         This method makes a REST call to the API
         """
@@ -306,10 +342,18 @@ class FP_Connector(BaseConnector):
 
         try:
             result = request_method(
-                url, auth=auth, headers=self.headers, json=json_body, verify=self.verify, params=params, timeout=DEFAULT_REQUEST_TIMEOUT
+                url,
+                auth=auth,
+                headers=self.headers,
+                json=json_body,
+                verify=self.verify,
+                params=params,
+                timeout=DEFAULT_REQUEST_TIMEOUT,
             )
         except Exception as e:
-            return action_result.set_status(phantom.APP_ERROR, f"Error connecting to server. {e!s}"), None
+            return action_result.set_status(
+                phantom.APP_ERROR, f"Error connecting to server. {e!s}"
+            ), None
 
         if not (200 <= result.status_code < 399):
             if result.status_code == 401 and first_try:
@@ -317,7 +361,15 @@ class FP_Connector(BaseConnector):
                 if phantom.is_fail(ret_val):
                     return action_result.get_status(), None
 
-                return self._api_run(method, resource, action_result, json_body, headers_only, first_try=False, params=params)
+                return self._api_run(
+                    method,
+                    resource,
+                    action_result,
+                    json_body,
+                    headers_only,
+                    first_try=False,
+                    params=params,
+                )
 
             message = "Error from server. Status Code: {} Data from server: {}".format(
                 result.status_code, result.text.replace("{", "{{").replace("}", "}}")
@@ -332,11 +384,16 @@ class FP_Connector(BaseConnector):
         try:
             resp_json = result.json()
         except Exception as e:
-            return action_result.set_status(phantom.APP_ERROR, f"Unable to parse JSON response. {e!s}"), None
+            return action_result.set_status(
+                phantom.APP_ERROR, f"Unable to parse JSON response. {e!s}"
+            ), None
 
         if not resp_json:
             return (
-                action_result.set_status(phantom.APP_ERROR, f"Status code: {result.status_code}. Received empty response from the server"),
+                action_result.set_status(
+                    phantom.APP_ERROR,
+                    f"Status code: {result.status_code}. Received empty response from the server",
+                ),
                 None,
             )
 
@@ -393,14 +450,18 @@ class FP_Connector(BaseConnector):
 
         deployable_device_UUIDs = []
         for device in self.firepower_deployable_devices:
-            ret_val, has_network_group_change = self._device_has_network_group_change(device["id"], action_result)
+            ret_val, has_network_group_change = self._device_has_network_group_change(
+                device["id"], action_result
+            )
             if phantom.is_fail(ret_val):
                 return action_result.get_status()
             if has_network_group_change:
                 deployable_device_UUIDs.append(device["id"])
 
         if not deployable_device_UUIDs:
-            self.debug_print("No deployable device has a pending change for the configured network group")
+            self.debug_print(
+                "No deployable device has a pending change for the configured network group"
+            )
             return phantom.APP_SUCCESS
 
         self.api_path = DEPLOYMENT_REQUESTS_ENDPOINT.format(self.domain_uuid)
@@ -421,7 +482,10 @@ class FP_Connector(BaseConnector):
 
         task_id = ((response.get("metadata") or {}).get("task") or {}).get("id")
         if not task_id:
-            return action_result.set_status(phantom.APP_ERROR, "Deployment request returned no task ID; deployment outcome is unknown")
+            return action_result.set_status(
+                phantom.APP_ERROR,
+                "Deployment request returned no task ID; deployment outcome is unknown",
+            )
 
         return self._poll_deployment_task(task_id, action_result)
 
@@ -531,10 +595,14 @@ class FP_Connector(BaseConnector):
         try:
             installation_id = self.get_product_installation_id()
         except Exception as e:
-            return action_result.set_status(phantom.APP_ERROR, f"Unable to identify this SOAR installation: {e!s}"), None
+            return action_result.set_status(
+                phantom.APP_ERROR, f"Unable to identify this SOAR installation: {e!s}"
+            ), None
 
         if not installation_id:
-            return action_result.set_status(phantom.APP_ERROR, "Unable to identify this SOAR installation"), None
+            return action_result.set_status(
+                phantom.APP_ERROR, "Unable to identify this SOAR installation"
+            ), None
 
         ownership = self._state.get(OWNED_BLOCKS_KEY)
         if not isinstance(ownership, dict) or ownership.get("installation_id") != installation_id:
@@ -560,7 +628,9 @@ class FP_Connector(BaseConnector):
         if self._validate_ip():
             self._gen_network_dict()
         else:
-            return action_result.set_status(phantom.APP_ERROR, f"Invalid IP: {self.destination_network}")
+            return action_result.set_status(
+                phantom.APP_ERROR, f"Invalid IP: {self.destination_network}"
+            )
 
         ret_val, owned_blocks = self._get_owned_blocks(action_result)
         if phantom.is_fail(ret_val):
@@ -586,7 +656,9 @@ class FP_Connector(BaseConnector):
         if phantom.is_fail(ret_val):
             return action_result.get_status()
 
-        return action_result.set_status(phantom.APP_SUCCESS, f"Successfully added {self.destination_network}")
+        return action_result.set_status(
+            phantom.APP_SUCCESS, f"Successfully added {self.destination_network}"
+        )
 
     def _handle_unblock_ip(self, param):
         """
@@ -601,7 +673,9 @@ class FP_Connector(BaseConnector):
         if self._validate_ip():
             self._gen_network_dict()
         else:
-            return action_result.set_status(phantom.APP_ERROR, f"Invalid IP: {self.destination_network}")
+            return action_result.set_status(
+                phantom.APP_ERROR, f"Invalid IP: {self.destination_network}"
+            )
 
         ret_val, owned_blocks = self._get_owned_blocks(action_result)
         if phantom.is_fail(ret_val):
@@ -632,7 +706,9 @@ class FP_Connector(BaseConnector):
         if phantom.is_fail(ret_val):
             return action_result.get_status()
 
-        return action_result.set_status(phantom.APP_SUCCESS, f"Successfully deleted {self.destination_network}")
+        return action_result.set_status(
+            phantom.APP_SUCCESS, f"Successfully deleted {self.destination_network}"
+        )
 
     def handle_action(self, param):
         """
