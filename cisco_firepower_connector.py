@@ -23,7 +23,7 @@ from netaddr import ZEROFILL, IPAddress, IPNetwork
 from phantom.action_result import ActionResult
 from phantom.base_connector import BaseConnector
 
-from cisco_firepower_consts import *
+import cisco_firepower_consts as consts
 
 
 class FP_Connector(BaseConnector):
@@ -49,7 +49,7 @@ class FP_Connector(BaseConnector):
         self.network_group_objects = []
         self.domain_uuid = ""
         self.netgroup_uuid = ""
-        self.headers = HEADERS
+        self.headers = consts.HEADERS
         self.verify = True
         self.nothing_to_deploy = False
         self.ip_version = None
@@ -79,15 +79,15 @@ class FP_Connector(BaseConnector):
         self._state = self.load_state()
 
         if not isinstance(self._state, dict):
-            self.debug_print(STATE_FILE_CORRUPT_ERR)
+            self.debug_print(consts.STATE_FILE_CORRUPT_ERR)
             self._reset_state_file()
 
         self.asset_id = self.get_asset_id()
         try:
-            if TOKEN_KEY in self._state:
+            if consts.TOKEN_KEY in self._state:
                 self.debug_print("Decrypting the token")
-                self._state[TOKEN_KEY] = encryption_helper.decrypt(
-                    self._state[TOKEN_KEY], self.asset_id
+                self._state[consts.TOKEN_KEY] = encryption_helper.decrypt(
+                    self._state[consts.TOKEN_KEY], self.asset_id
                 )
         except Exception as e:
             self.debug_print(f"Error occurred while decrypting the token: {e!s}")
@@ -124,13 +124,13 @@ class FP_Connector(BaseConnector):
         devices etc.
         """
         try:
-            if TOKEN_KEY in self._state:
+            if consts.TOKEN_KEY in self._state:
                 self.debug_print("Encrypting the token")
-                self._state[TOKEN_KEY] = encryption_helper.encrypt(
-                    self._state[TOKEN_KEY], self.asset_id
+                self._state[consts.TOKEN_KEY] = encryption_helper.encrypt(
+                    self._state[consts.TOKEN_KEY], self.asset_id
                 )
         except Exception as e:
-            self.debug_print(f"{ENCRYPTION_ERR}: {e!s}")
+            self.debug_print(f"{consts.ENCRYPTION_ERR}: {e!s}")
             self._reset_state_file()
 
         self.save_state(self._state)
@@ -142,13 +142,13 @@ class FP_Connector(BaseConnector):
         the network group object specified in the app config and setting
         the netgroup_uuid variable.
         """
-        self.api_path = NETWORK_GROUPS_ENDPOINT.format(self.domain_uuid)
+        self.api_path = consts.NETWORK_GROUPS_ENDPOINT.format(self.domain_uuid)
         self.debug_print(f"api_path: {self.api_path}")
 
         offset = 0
         limit = 50
         params = {"limit": limit}
-        for _page_number in range(MAX_NETWORK_GROUP_PAGES):
+        for _page_number in range(consts.MAX_NETWORK_GROUP_PAGES):
             params["offset"] = offset
             ret_val, response = self._api_run("get", self.api_path, self, params=params)
             if phantom.is_fail(ret_val):
@@ -178,7 +178,7 @@ class FP_Connector(BaseConnector):
 
         return self.set_status(
             phantom.APP_ERROR,
-            f"Network group object not found after scanning {MAX_NETWORK_GROUP_PAGES} pages; aborting the lookup",
+            f"Network group object not found after scanning {consts.MAX_NETWORK_GROUP_PAGES} pages; aborting the lookup",
         )
 
     def _get_group_object_networks(self, action_result):
@@ -188,7 +188,9 @@ class FP_Connector(BaseConnector):
         sets the network_group_list variable.
         """
         # Get the current list of static routes from the Target Host
-        self.api_path = HOST_NETWORK_GROUPS_ENDPOINT.format(self.domain_uuid, self.netgroup_uuid)
+        self.api_path = consts.HOST_NETWORK_GROUPS_ENDPOINT.format(
+            self.domain_uuid, self.netgroup_uuid
+        )
         self.debug_print(f"api_path: {self.api_path}")
 
         ret_val, response = self._api_run("get", self.api_path, action_result)
@@ -207,7 +209,9 @@ class FP_Connector(BaseConnector):
         # Get the current list of devices in the domain
         self.firepower_deployable_devices = []
         self.nothing_to_deploy = False
-        self.api_path = DEPLOYABLE_DEVICES_ENDPOINT.format(self.domain_uuid, LIMIT, EXPANDED)
+        self.api_path = consts.DEPLOYABLE_DEVICES_ENDPOINT.format(
+            self.domain_uuid, consts.LIMIT, consts.EXPANDED
+        )
         self.debug_print(f"api_path: {self.api_path}")
 
         ret_val, response = self._api_run("get", self.api_path, action_result)
@@ -232,8 +236,8 @@ class FP_Connector(BaseConnector):
 
     def _device_has_network_group_change(self, device_id, action_result):
         """Return whether a device has a pending change for the configured network group."""
-        api_path = PENDING_CHANGES_ENDPOINT.format(self.domain_uuid, device_id)
-        params = {"expanded": EXPANDED, "filter": f"EntityUUID:{self.netgroup_uuid}"}
+        api_path = consts.PENDING_CHANGES_ENDPOINT.format(self.domain_uuid, device_id)
+        params = {"expanded": consts.EXPANDED, "filter": f"EntityUUID:{self.netgroup_uuid}"}
         ret_val, response = self._api_run("get", api_path, action_result, params=params)
         if phantom.is_fail(ret_val):
             return (
@@ -259,18 +263,18 @@ class FP_Connector(BaseConnector):
         """
         This method updates the state with the new values.
         """
-        self._state[TOKEN_KEY] = self.token
-        self._state[DOMAIN_UUID_KEY] = self.domain_uuid
-        self._state[DOMAIN_NAME_KEY] = self.domain_name
+        self._state[consts.TOKEN_KEY] = self.token
+        self._state[consts.DOMAIN_UUID_KEY] = self.domain_uuid
+        self._state[consts.DOMAIN_NAME_KEY] = self.domain_name
 
     def _get_token(self, action_result, force=False):
         """
         This method returns the cached or a new token based
         on the values present in the state file.
         """
-        self.token = self._state.get(TOKEN_KEY)
-        self.domain_uuid = self._state.get(DOMAIN_UUID_KEY)
-        self.domain = self._state.get(DOMAIN_NAME_KEY)
+        self.token = self._state.get(consts.TOKEN_KEY)
+        self.domain_uuid = self._state.get(consts.DOMAIN_UUID_KEY)
+        self.domain = self._state.get(consts.DOMAIN_NAME_KEY)
 
         if (
             not force
@@ -285,7 +289,7 @@ class FP_Connector(BaseConnector):
         self.generate_new_token = True
         self.debug_print("Fetching a new token")
         ret_val, headers = self._api_run(
-            "post", TOKEN_ENDPOINT, action_result, headers_only=True, first_try=False
+            "post", consts.TOKEN_ENDPOINT, action_result, headers_only=True, first_try=False
         )
         if phantom.is_fail(ret_val):
             self._reset_state_file()
@@ -348,7 +352,7 @@ class FP_Connector(BaseConnector):
                 json=json_body,
                 verify=self.verify,
                 params=params,
-                timeout=DEFAULT_REQUEST_TIMEOUT,
+                timeout=consts.DEFAULT_REQUEST_TIMEOUT,
             )
         except Exception as e:
             return action_result.set_status(
@@ -464,7 +468,7 @@ class FP_Connector(BaseConnector):
             )
             return phantom.APP_SUCCESS
 
-        self.api_path = DEPLOYMENT_REQUESTS_ENDPOINT.format(self.domain_uuid)
+        self.api_path = consts.DEPLOYMENT_REQUESTS_ENDPOINT.format(self.domain_uuid)
         self.debug_print(f"api_path: {self.api_path}")
 
         body = {
@@ -491,8 +495,8 @@ class FP_Connector(BaseConnector):
 
     def _poll_deployment_task(self, task_id, action_result):
         """Wait for a Firepower deployment task to reach a terminal state."""
-        task_path = TASK_STATUS_ENDPOINT.format(self.domain_uuid, task_id)
-        deadline = time.monotonic() + DEPLOYMENT_POLL_TIMEOUT
+        task_path = consts.TASK_STATUS_ENDPOINT.format(self.domain_uuid, task_id)
+        deadline = time.monotonic() + consts.DEPLOYMENT_POLL_TIMEOUT
 
         while time.monotonic() < deadline:
             ret_val, response = self._api_run("get", task_path, action_result)
@@ -511,7 +515,7 @@ class FP_Connector(BaseConnector):
                     f"Deployment task {task_id} ended with status {status}: {response.get('message', '')}",
                 )
 
-            time.sleep(DEPLOYMENT_POLL_INTERVAL)
+            time.sleep(consts.DEPLOYMENT_POLL_INTERVAL)
 
         return action_result.set_status(
             phantom.APP_ERROR,
@@ -604,10 +608,10 @@ class FP_Connector(BaseConnector):
                 phantom.APP_ERROR, "Unable to identify this SOAR installation"
             ), None
 
-        ownership = self._state.get(OWNED_BLOCKS_KEY)
+        ownership = self._state.get(consts.OWNED_BLOCKS_KEY)
         if not isinstance(ownership, dict) or ownership.get("installation_id") != installation_id:
             ownership = {"installation_id": installation_id, "values": []}
-            self._state[OWNED_BLOCKS_KEY] = ownership
+            self._state[consts.OWNED_BLOCKS_KEY] = ownership
         elif not isinstance(ownership.get("values"), list):
             ownership["values"] = []
 
