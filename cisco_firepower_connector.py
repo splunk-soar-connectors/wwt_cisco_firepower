@@ -100,7 +100,7 @@ class FP_Connector(BaseConnector):
         self.network_group_object = config["network_group_object"]
         self.verify = config.get("verify_server_cert", True)
 
-        force = True if self.get_action_identifier() == "test_connectivity" else False
+        force = bool(self.get_action_identifier() == "test_connectivity")
         ret_val = self._get_token(self, force=force)
         if phantom.is_fail(ret_val):
             return self.get_status()
