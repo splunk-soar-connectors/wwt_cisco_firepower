@@ -4,7 +4,7 @@ Publisher: Splunk <br>
 Connector Version: 4.0.0 <br>
 Product Vendor: Cisco Systems <br>
 Product Name: Cisco Firepower <br>
-Minimum Product Version: 6.2.2
+Minimum Product Version: 7.0.0
 
 This app interfaces with Cisco Firepower devices to add or remove IPs or networks to a Firepower Network Group Object, which is configured with an ACL
 
